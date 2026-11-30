@@ -211,6 +211,15 @@ describe("checkoutSessionParams", () => {
     });
   });
 
+  it("requires Terms acceptance and states the auto-renewal on the checkout page", () => {
+    const p = checkoutSessionParams({ ...args, tax: true });
+    expect(p["consent_collection[terms_of_service]"]).toBe("required");
+    const msg = p["custom_text[terms_of_service_acceptance][message]"];
+    expect(msg).toContain("[Terms of Service](https://appshotspreview.com/terms)");
+    expect(msg).toMatch(/renews automatically until I cancel/);
+    expect(msg.length).toBeLessThanOrEqual(1200); // Stripe's custom_text limit
+  });
+
   it("keeps who-paid tracking, or a paying buyer would stay on Free", () => {
     expect(checkoutSessionParams({ ...args, tax: true })).toMatchObject({
       mode: "subscription",

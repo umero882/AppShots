@@ -368,6 +368,14 @@ function appUrl(req) {
 }
 
 /* --------------------------------- endpoints ------------------------------------ */
+// Shown beside the Terms checkbox on Checkout. The URL is the public one, the same
+// as Dashboard → Settings → Business → Public details, not this request's origin:
+// a buyer's consent should point at the published terms. If Public details has no
+// Terms URL, Stripe refuses to create the session — set it in live AND the sandbox.
+const TERMS_ACCEPTANCE_MESSAGE =
+  "I agree to the [Terms of Service](https://appshotspreview.com/terms). " +
+  "My subscription renews automatically until I cancel it in Settings → Manage billing.";
+
 /**
  * The Checkout Session body. Its first block mirrors the Checkout Studio config
  * (hosted page, Dashboard-managed payment methods). Studio's defaults also turned
@@ -385,6 +393,8 @@ export function checkoutSessionParams({ customer, priceId, uid, base, tax }) {
     "saved_payment_method_options[payment_method_save]": "enabled",
     integration_identifier: "hosted_web_0001",
     origin_context: "web",
+    "consent_collection[terms_of_service]": "required",
+    "custom_text[terms_of_service_acceptance][message]": TERMS_ACCEPTANCE_MESSAGE,
 
     mode: "subscription",
     customer,
