@@ -503,6 +503,27 @@ const STATE_INLINE_MAX = 700 * 1024;
 // exceeds 1500 bytes. A screenshot/logo data-URL blows past that, so state that
 // contains such a value must be offloaded to the blob store, not stored inline.
 const FIRESTORE_INDEXED_MAX = 1400;
+/**
+ * Turn a blob-store refusal into something actionable. "Couldn't save the
+ * project" is the worst possible message for a storage-quota block: the user
+ * can fix that one, but only if we tell them what it is. `code` and `plan` ride
+ * along so a page can offer the upgrade instead of just printing the text.
+ */
+export function blobErrorFromBody(j, fallback) {
+  const tagged = (message) => Object.assign(new Error(message), { code: j?.error, plan: j?.plan });
+  if (j?.error === "storage-quota-exceeded") {
+    return tagged(
+      `You've used all ${formatStorage(j.limit)} of storage on the ${j.plan} plan. ` +
+        (j.plan === "free"
+          ? "Delete a project you no longer need, or upgrade to Pro for far more room."
+          : "Delete a project you no longer need to free up space."),
+    );
+  }
+  if (j?.error === "payload-too-large") return tagged("That file is too large — 25 MB is the limit.");
+  if (j?.error === "unauthorized") return tagged("Please sign in again — your session expired.");
+  return new Error(fallback);
+}
+
 export function containsLargeString(v) {
   if (typeof v === "string") return v.length > FIRESTORE_INDEXED_MAX;
   if (Array.isArray(v)) return v.some(containsLargeString);
@@ -595,24 +616,8 @@ export function makeFirebaseBackend() {
   }
 
   // --- same-origin blob store (for project state too big for a Firestore doc) ---
-  /**
-   * Turn a blob-store failure into something actionable. "Couldn't save the
-   * project" is the worst possible message for a storage-quota block: the user
-   * can fix that one, but only if we tell them what it is.
-   */
   async function blobError(res, fallback) {
-    const j = await res.json().catch(() => ({}));
-    if (j.error === "storage-quota-exceeded") {
-      return new Error(
-        `You've used all ${formatStorage(j.limit)} of storage on the ${j.plan} plan. ` +
-          (j.plan === "free"
-            ? "Delete a project you no longer need, or upgrade to Pro for far more room."
-            : "Delete a project you no longer need to free up space."),
-      );
-    }
-    if (j.error === "payload-too-large") return new Error("That file is too large — 25 MB is the limit.");
-    if (j.error === "unauthorized") return new Error("Please sign in again — your session expired.");
-    return new Error(fallback);
+    return blobErrorFromBody(await res.json().catch(() => ({})), fallback);
   }
 
   async function putStateBlob(state) {

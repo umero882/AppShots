@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Plus, Trash2, Image as ImageIcon, Crown, Copy, Shuffle, CheckCircle2, Users, Share2, Lock } from "lucide-react";
 import Navbar from "../components/Navbar";
 import VerifyEmailBanner from "../components/VerifyEmailBanner";
+import CreateErrorNotice from "../components/CreateErrorNotice";
 import ScreenCanvas from "../components/ScreenCanvas";
 import { useAuth } from "../lib/auth";
 import { useTeam } from "../lib/teamContext";
@@ -27,6 +28,9 @@ export default function Dashboard() {
   // personal one — a teammate's project was never in the personal list.
   const [scope, setScope] = useState("mine");
   const [sharingId, setSharingId] = useState(null);
+  // Why the last create/duplicate failed. Without it a full free plan made every
+  // "New project" click do nothing at all — see CreateErrorNotice.
+  const [createError, setCreateError] = useState(null);
 
   const teamId = team.sharing ? team.teamId : null;
   const inTeamScope = scope === "team" && !!teamId;
@@ -114,7 +118,7 @@ export default function Dashboard() {
         trackProjectCreated({ source: "landing_draft" });
         navigate(`/editor/${project.id}`);
       })
-      .catch(() => {})
+      .catch((e) => setCreateError(e))
       .finally(() => setCreating(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
@@ -125,6 +129,7 @@ export default function Dashboard() {
   const MAX_FIRST_RUN_SCREENS = 10;
   async function createFromImage(list) {
     setDropError("");
+    setCreateError(null);
     const files = imageFiles(list);
     if (!files.length) {
       // A dropped folder arrives as an empty list or a blank-typed entry, so one message covers it.
@@ -145,8 +150,11 @@ export default function Dashboard() {
       });
       trackProjectCreated({ source: "screenshot_drop" });
       navigate(`/editor/${project.id}`);
-    } catch {
-      setDropError("Drop screenshot images (PNG or JPG). Folders and other files cannot be used.");
+    } catch (e) {
+      // Only an unreadable file is the drop's fault. A full storage plan or a
+      // network failure used to be reported as "drop PNG or JPG" too.
+      if (e.message === "unreadable") setDropError("Drop screenshot images (PNG or JPG). Folders and other files cannot be used.");
+      else setCreateError(e);
     } finally {
       setCreating(false);
     }
@@ -154,6 +162,7 @@ export default function Dashboard() {
 
   async function createFrom(template) {
     setPickerOpen(false);
+    setCreateError(null);
     setCreating(true);
     try {
       const project = await backend.createProject(user.id, {
@@ -165,6 +174,8 @@ export default function Dashboard() {
       });
       trackProjectCreated({ source: template ? "template" : "blank" });
       navigate(`/editor/${project.id}`);
+    } catch (e) {
+      setCreateError(e);
     } finally {
       setCreating(false);
     }
@@ -181,12 +192,17 @@ export default function Dashboard() {
   async function duplicate(e, p) {
     e.preventDefault();
     e.stopPropagation();
-    const copy = await backend.createProject(user.id, {
-      name: `${p.name} copy`,
-      state: JSON.parse(JSON.stringify(p.state)),
-      teamId: p.teamId || null,
-    });
-    setProjects((list) => [copy, ...list]);
+    setCreateError(null);
+    try {
+      const copy = await backend.createProject(user.id, {
+        name: `${p.name} copy`,
+        state: JSON.parse(JSON.stringify(p.state)),
+        teamId: p.teamId || null,
+      });
+      setProjects((list) => [copy, ...list]);
+    } catch (err) {
+      setCreateError(err);
+    }
   }
 
   // A/B variant: a restyled copy (same content + device, distinct look) so users
@@ -194,14 +210,19 @@ export default function Dashboard() {
   async function abVariant(e, p) {
     e.preventDefault();
     e.stopPropagation();
+    setCreateError(null);
     const seed = Math.floor(Math.random() * 997);
     const variantState = makeVariantState(p.state, seed);
-    const copy = await backend.createProject(user.id, {
-      name: nextVariantName(projects, p.name),
-      state: JSON.parse(JSON.stringify(variantState)),
-      teamId: p.teamId || null,
-    });
-    setProjects((list) => [copy, ...list]);
+    try {
+      const copy = await backend.createProject(user.id, {
+        name: nextVariantName(projects, p.name),
+        state: JSON.parse(JSON.stringify(variantState)),
+        teamId: p.teamId || null,
+      });
+      setProjects((list) => [copy, ...list]);
+    } catch (err) {
+      setCreateError(err);
+    }
   }
 
   return (
@@ -224,6 +245,7 @@ export default function Dashboard() {
           </div>
         )}
         <VerifyEmailBanner />
+        <CreateErrorNotice error={createError} onDismiss={() => setCreateError(null)} />
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-white">

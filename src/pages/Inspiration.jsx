@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Sparkles, X, Upload, ArrowRight } from "lucide-react";
 import Navbar from "../components/Navbar";
+import CreateErrorNotice from "../components/CreateErrorNotice";
 import TemplateGrid from "../components/TemplateGrid";
 import ScreenCanvas from "../components/ScreenCanvas";
 import { useAuth } from "../lib/auth";
@@ -107,17 +108,25 @@ export default function Inspiration() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [trying, setTrying] = useState(null);
+  const [startError, setStartError] = useState(null);
 
   async function startFrom(template) {
     if (!user) {
       setTrying(template);
       return;
     }
-    const project = await backend.createProject(user.id, {
-      name: template.name,
-      state: templateToProjectState(template),
-    });
-    navigate(`/editor/${project.id}`);
+    setStartError(null);
+    try {
+      const project = await backend.createProject(user.id, {
+        name: template.name,
+        state: templateToProjectState(template),
+      });
+      navigate(`/editor/${project.id}`);
+    } catch (e) {
+      // Every gallery design is stored as a blob, so a full free plan refuses
+      // all of them — this used to fail with nothing on screen.
+      setStartError(e);
+    }
   }
 
   function carry(state, heading) {
@@ -129,6 +138,7 @@ export default function Inspiration() {
     <div className="min-h-screen bg-ink-950">
       <Navbar />
       <main className="mx-auto max-w-7xl px-5 py-10">
+        <CreateErrorNotice error={startError} onDismiss={() => setStartError(null)} />
         <div className="mb-8 max-w-2xl">
           <span className="chip mb-3 inline-flex">
             <Sparkles size={13} className="text-brand-300" /> Inspiration
