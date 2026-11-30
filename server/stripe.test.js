@@ -6,6 +6,7 @@ import {
   entitlementFromSubscription,
   publicEntitlement,
   recordInMode,
+  checkoutSessionParams,
 } from "./stripe.js";
 
 describe("encodeForm", () => {
@@ -191,5 +192,52 @@ describe("recordInMode", () => {
 
   it("passes null through", () => {
     expect(recordInMode(null, "live")).toBeNull();
+  });
+});
+
+describe("checkoutSessionParams", () => {
+  const args = { customer: "cus_1", priceId: "price_1", uid: "uid_1", base: "https://app.test" };
+
+  it("carries the Checkout Studio configuration", () => {
+    expect(checkoutSessionParams({ ...args, tax: true })).toMatchObject({
+      ui_mode: "hosted_page",
+      billing_address_collection: "auto",
+      "phone_number_collection[enabled]": false,
+      payment_method_collection: "always",
+      submit_type: "auto",
+      "saved_payment_method_options[payment_method_save]": "enabled",
+      integration_identifier: "hosted_web_0001",
+      origin_context: "web",
+    });
+  });
+
+  it("keeps who-paid tracking, or a paying buyer would stay on Free", () => {
+    expect(checkoutSessionParams({ ...args, tax: true })).toMatchObject({
+      mode: "subscription",
+      customer: "cus_1",
+      "line_items[0][price]": "price_1",
+      "line_items[0][quantity]": 1,
+      client_reference_id: "uid_1",
+      "subscription_data[metadata][firebase_uid]": "uid_1",
+      "metadata[firebase_uid]": "uid_1",
+      success_url: "https://app.test/dashboard?checkout=success&session_id={CHECKOUT_SESSION_ID}",
+      cancel_url: "https://app.test/pricing?checkout=cancel",
+    });
+  });
+
+  it("keeps promo codes and Stripe Tax on (the Studio defaults turned both off)", () => {
+    expect(checkoutSessionParams({ ...args, tax: true })).toMatchObject({
+      allow_promotion_codes: true,
+      "automatic_tax[enabled]": true,
+      "customer_update[address]": "auto",
+      "customer_update[name]": "auto",
+      "tax_id_collection[enabled]": true,
+    });
+  });
+
+  it("leaves every tax field out when STRIPE_AUTOMATIC_TAX=false", () => {
+    const p = checkoutSessionParams({ ...args, tax: false });
+    for (const k of ["automatic_tax[enabled]", "customer_update[address]", "customer_update[name]", "tax_id_collection[enabled]"])
+      expect(p).not.toHaveProperty([k]);
   });
 });

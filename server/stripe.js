@@ -368,6 +368,46 @@ function appUrl(req) {
 }
 
 /* --------------------------------- endpoints ------------------------------------ */
+/**
+ * The Checkout Session body. Its first block mirrors the Checkout Studio config
+ * (hosted page, Dashboard-managed payment methods). Studio's defaults also turned
+ * off promo codes and Stripe Tax and dropped everything below — we keep both on,
+ * and the uid/customer fields are how a payment finds its user: without them a
+ * buyer is charged and stays on Free.
+ */
+export function checkoutSessionParams({ customer, priceId, uid, base, tax }) {
+  const params = {
+    ui_mode: "hosted_page",
+    billing_address_collection: "auto",
+    "phone_number_collection[enabled]": false,
+    payment_method_collection: "always",
+    submit_type: "auto",
+    "saved_payment_method_options[payment_method_save]": "enabled",
+    integration_identifier: "hosted_web_0001",
+    origin_context: "web",
+
+    mode: "subscription",
+    customer,
+    "line_items[0][price]": priceId,
+    "line_items[0][quantity]": 1,
+    success_url: `${base}/dashboard?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${base}/pricing?checkout=cancel`,
+    client_reference_id: uid,
+    "subscription_data[metadata][firebase_uid]": uid,
+    "metadata[firebase_uid]": uid,
+    allow_promotion_codes: true,
+  };
+  if (tax) {
+    params["automatic_tax[enabled]"] = true;
+    // Saving the address/name Stripe collects onto the existing customer is required
+    // for automatic_tax + tax_id_collection to run.
+    params["customer_update[address]"] = "auto";
+    params["customer_update[name]"] = "auto";
+    params["tax_id_collection[enabled]"] = true; // B2B VAT/ABN capture (esp. Team)
+  }
+  return params;
+}
+
 async function createCheckoutSession(req, res, uid, email) {
   const raw = await readRaw(req).catch(() => Buffer.from(""));
   let body = {};
@@ -411,28 +451,7 @@ async function createCheckoutSession(req, res, uid, email) {
   }
 
   const customer = await getOrCreateCustomer(uid, email);
-  const base = appUrl(req);
-  const params = {
-    mode: "subscription",
-    customer,
-    "line_items[0][price]": priceId,
-    "line_items[0][quantity]": 1,
-    success_url: `${base}/dashboard?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${base}/pricing?checkout=cancel`,
-    client_reference_id: uid,
-    "subscription_data[metadata][firebase_uid]": uid,
-    "metadata[firebase_uid]": uid,
-    allow_promotion_codes: true,
-    billing_address_collection: "auto",
-  };
-  if (taxEnabled()) {
-    params["automatic_tax[enabled]"] = true;
-    // Saving the address/name Stripe collects onto the existing customer is required
-    // for automatic_tax + tax_id_collection to run.
-    params["customer_update[address]"] = "auto";
-    params["customer_update[name]"] = "auto";
-    params["tax_id_collection[enabled]"] = true; // B2B VAT/ABN capture (esp. Team)
-  }
+  const params = checkoutSessionParams({ customer, priceId, uid, base: appUrl(req), tax: taxEnabled() });
 
   try {
     const session = await stripeRequest("POST", "/checkout/sessions", params);
